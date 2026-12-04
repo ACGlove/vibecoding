@@ -2,9 +2,9 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v0.10（多会话交接版） |
-| 日期 | 2026-12-01 |
-| 状态 | M1 完成 + 全异步重构 + 工具参数检查 + 工具执行器拆分 + 配置/LLM 接口分层（56 个单测通过），下一步 M2 |
+| 版本 | v0.12（多会话交接版） |
+| 日期 | 2026-12-04 |
+| 状态 | M1 完成 + 全异步重构 + 工具参数检查 + 工具执行器拆分 + 配置/LLM 接口分层 + 前置层 BaseTool/Skill/MCP + 提交门槛（69 个单测通过），下一步 M2 |
 | 目标 | 一个用 OpenAI SDK 实现的轻量、低成本编码 Agent，完成「写码 → 测试通过 → Review → 重构 → 人工审核 → Git 提交 → 发布 GitHub」全流程，并提供可选技能/MCP 扩展与本地 GUI；安装依赖与仓库外操作必须询问用户 |
 
 ---
@@ -30,6 +30,8 @@
 | M1.3 | 工具参数检查：新增 `src/tool/checker.py`（M1.4 已迁入 `src/agent/executor/checker.py`），执行前按 JSON Schema 校验参数（缺字段 / 类型 / 枚举 / 多余字段 / 非法 JSON），失败以文本回给模型；`tool/__init__.py` 保留注册表与执行入口（M1.4 起执行入口移至 executor），Agent 循环不再重复解析参数 | `src/tool/checker.py`、`src/tool/__init__.py`、`tests/test_checker.py`（45 tests 通过） |
 | M1.4 | 工具执行器拆分：新增 `src/agent/executor/`，把 checker 迁入并新增 `executor.py`（执行/截断/错误包装）与 `recorder.py`（连续失败计数、达到重试上限的错误文案）；`tool/__init__.py` 退化为纯注册表，`AgentLoop` 改用 `ToolExecutor` | `src/agent/executor/*`、`src/tool/__init__.py`、`src/agent/agent_loop.py`、`tests/test_recorder.py`（48 tests 通过） |
 | M1.5 | 配置与 LLM 接口分层：配置模型/环境读取/校验迁入 `src/config.py`；`src/agent/deps.py` 只保留 `ChatClient`（统一 `chat()`）、`ChatResponse`/`ToolCall`/`TokenUsage` 与流式 chunk 聚合；`AgentLoop` 不再接触 SDK 对象 | `src/config.py`、`src/agent/deps.py`、`src/agent/agent_loop.py`、`tests/test_config.py`、`tests/test_chat.py`（56 tests 通过） |
+| M1.6 | 前置层工具统一：新增 `BaseTool`，内置工具、`load_skill`、MCP 工具统一注册与执行；新增 `src/skill/`、`src/mcp/` 管理器与 `primitives.load(settings)` 装配；PRELOAD 加载技能目录/MCP 并记录告警 | `src/tool/base.py`、`src/skill/*`、`src/mcp/*`、`src/primitives/*`、`src/main.py`、`tests/test_skills.py`、`tests/test_mcp.py`、`tests/test_primitives.py`（69 tests 通过） |
+| M1.7 | 代码改动提交门槛：每次代码改动必须单测全绿、REQUIREMENTS 同步、只提交本次文件并推送 GitHub | §12.0、§16 |
 
 ### 未完成 ⬜
 
@@ -39,7 +41,7 @@
 | FR-27 | 人工审核门（`src/confirm.py` 确认机制已完成，接入流水线待做） | P0 | M4 |
 | FR-10 ~ FR-13 | 初始化、实现、测试探测、测试修复闭环（含无测试库时自写最小测试） | P0 | M2 |
 | FR-14 ~ FR-17 | Review（结构化，含 medium/low）、重构闭环、Git 提交、GitHub REST 发布 | P0 | M3 ~ M4 |
-| FR-23 ~ FR-24 | Skill 前置层、MCP 前置层（官方 mcp SDK） | P1 | M5 |
+| FR-23 ~ FR-24 | Skill/MCP 前置层与阶段循环集成（manager 与 PRELOAD 装配已完成） | P1 | M5 |
 | FR-18 ~ FR-22 | 日志、运行报告、断点续跑、自身测试 | P1 | M6 |
 | FR-26 | 端到端验收 | P1 | M6 |
 | FR-25 | GUI 图形界面（FastAPI） | P1 | M7 |
@@ -51,10 +53,10 @@
 **本文档是唯一契约**：决策、FR、配置、接口以这里为准，不要依赖聊天记录。多个会话接力开发时，每个会话都从本节开始。
 
 1. 读 §4 决策 → §7 FR → §13 里程碑，确认哪些已做、哪些要做；
-2. 跑 `.venv/bin/python -m pytest -q` 与 `git status`（若已 git init），以代码现状为准；
+2. 跑 `.venv/bin/python -m pytest -q` 与 `git status`，以代码现状为准；
 3. 挑 §0 未完成里优先级最高的 FR，按 §13 对应里程碑实现；
 4. 结束前更新：§0 看板（✅/进行中）、§15 变更记录；接口或行为变化同步 §5/§6/§9/§10；
-5. 不要重开已定决策；有新决策追加到 §4 并写理由。
+5. 按 §12.0 跑测试、提交并推送；不要重开已定决策，有新决策追加到 §4 并写理由。
 
 **常用命令**：
 
@@ -150,7 +152,7 @@ uv pip install -r requirements.txt --python .venv/bin/python   # 仅在新依赖
 | D-13 | Prompt 语言 | 内部 system prompt、工具说明、用户面输出均用中文；JSON 字段名/枚举值保持英文 | 用户明确要求 |
 | D-14 | 安装与越界策略 | agent 不自动安装任何包；检测到安装命令、仓库外路径读写、仓库外 cwd → `confirm()` 询问；拒绝则把错误返回给模型，不中断流程；`--no-input` 直接拒绝；每次确认事件入日志 | 用户明确要求：安装与沙箱外操作需要询问 |
 | D-15 | 发布配置 | 用户必须预先配置 git `user.name/email`、`GITHUB_TOKEN/OWNER/REPO`（可选 `GITHUB_API_URL`）；不推导、不缺省；`PUBLISH=true` 且缺失 → PRELOAD 退出 10 | 用户明确要求：自己配好地址与密钥 |
-| D-16 | MCP 实现 | 使用已安装的官方 `mcp` 2.3.0 SDK（`ClientSession` + `stdio_client`，异步）；后台事件循环线程 + 同步外观，不手写 JSON-RPC | 官方库已装，避免重复造轮子 |
+| D-16 | MCP 实现 | 使用已安装的官方 `mcp` 2.3.0 SDK（`ClientSession` + `stdio_client`，异步）；直接在当前事件循环用 `AsyncExitStack` 管理连接，不手写 JSON-RPC | 官方库已装；项目已全异步（D-19），无需后台线程/同步外观 |
 | D-17 | GUI 技术栈 | FastAPI 0.165 + uvicorn 0.55 + sse-starlette 3.7；依赖写入 `requirements.txt` 由用户批量安装 | 用户选择 FastAPI |
 | D-19 | 异步架构 | 全链路协程：模型调用用 `AsyncOpenAI`；工具 handler 统一为 `async`；文件扫描/大文件读取经 `asyncio.to_thread`；shell 用 `asyncio.create_subprocess_exec` + `wait_for`；确认读 stdin 也放线程池。**日志与 state 落盘保持同步小写入**（微秒级 append，避免把 async 传染到每个调用点），不得在协程里直接做大文件扫描或阻塞等待 | 用户要求整仓异步、工具执行协程异步进行；保持轻量（D-06），不引入 pytest-asyncio 等新依赖 |
 | D-18 | 会话记忆分层 | 只做 **L1 工作记忆**（`src/memory/session.py`：messages + 发送前预算截断 + `.agent/session.json` 快照/恢复）与既有 **L2 运行状态**（`.agent/state.json`）；**不做长期用户偏好记忆**，不引入向量库/embedding；审计轨迹继续由 JSONL 日志负责 | 用户明确：记忆指「使用者」侧的会话上下文，不需要长期偏好；保持轻量、少依赖（D-06） |
@@ -208,12 +210,19 @@ agent-vibecoding/
 │   │   ├── __init__.py
 │   │   ├── session.py        # L1 会话记忆：消息保存、发送窗口截断、快照/恢复
 │   │   └── state.py          # L2 运行状态：RunState 定义、JSON 持久化、--resume 加载
+│   ├── skill/
+│   │   ├── __init__.py
+│   │   └── manager.py        # SkillManager：SKILL.md 扫描、frontmatter、load_skill
+│   ├── mcp/
+│   │   ├── __init__.py
+│   │   └── manager.py        # McpManager：mcp.json、stdio 连接、tools/list 包装
 │   ├── primitives/
-│   │   ├── __init__.py       # 前置层装配：skills + mcp → 工具/提示词片段
-│   │   ├── skills.py         # SKILL.md 扫描、frontmatter 解析、load_skill
-│   │   └── mcp.py            # MCP 官方 SDK 封装（stdio；后台异步循环 + 同步外观）
+│   │   ├── __init__.py       # 前置层装配：skills + mcp → BaseTool 列表 / prompt
+│   │   ├── skills.py         # 兼容导出 src.skill
+│   │   └── mcp.py            # 兼容导出 src.mcp
 │   ├── tool/
-│   │   ├── __init__.py       # 工具注册表：name -> (schema, handler)
+│   │   ├── __init__.py       # 工具注册表：name -> BaseTool
+│   │   ├── base.py           # BaseTool：统一 schema + 异步 execute
 │   │   ├── fs.py             # read/write/edit/list/grep
 │   │   ├── shell.py          # run_shell（超时、截断、进程组 kill）
 │   │   └── github.py         # GitHub REST 客户端
@@ -228,7 +237,11 @@ agent-vibecoding/
     ├── test_session.py
     ├── test_github_payload.py
     ├── test_skills.py
-    ├── test_mcp_protocol.py
+    ├── test_mcp.py
+    ├── test_primitives.py
+    ├── test_recorder.py
+    ├── test_config.py
+    ├── test_chat.py
     ├── test_log_redact.py
     └── test_pipeline_fake_llm.py
 ```
@@ -244,13 +257,16 @@ agent-vibecoding/
 | `agent/agent_loop.py` | 单阶段内「请求 → 执行工具 → 回填 → 再请求」；工具执行委托 `ToolExecutor` | 不知道阶段语义 |
 | `agent/executor/*` | 工具执行层：`checker.py` 校验参数、`executor.py` 统一执行/截断/错误包装、`recorder.py` 统计连续失败并生成提示 | 不生成工具 schema；不认识阶段 |
 | `agent/prompts.py` | 各阶段 system prompt、技能目录章节、handoff 模板 | 不含执行逻辑 |
+| `tool/base.py` | `BaseTool`：name/description/JSON Schema/异步 execute；普通工具传 handler，特殊工具可覆盖 execute | 不做参数检查、不执行确认 |
+| `skill/manager.py` | 扫描技能目录、解析 frontmatter、维护优先级、生成 `load_skill` 与目录片段 | 不执行技能内脚本；正文不常驻 prompt |
+| `mcp/manager.py` | 读取 mcp.json、stdio 连接、`tools/list` 包装为 `mcp__<server>__<tool>`、`tools/call` 转发与 close | 不做工具语义判断；单服务器失败不阻断 |
 | `agent/phases.py` | 阶段门禁、重试、交接、读写 state | 不直接拼 prompt 细节 |
 | `memory/session.py` | L1 会话记忆：消息保存、发送窗口截断（保留 system、不以 tool 开头）、快照读写 | 不含阶段语义；不做长期偏好记忆 |
 | `memory/state.py` | RunState、原子写盘、恢复 | 不做日志 |
-| `primitives/skills.py` | 扫描技能目录、解析 frontmatter、按需返回 SKILL.md 正文 | 不执行技能内脚本 |
-| `primitives/mcp.py` | 用官方 mcp SDK 连接 stdio 服务器（后台异步循环）、tools/list、tools/call 转发 | 不做工具语义判断 |
+| `primitives/__init__.py` | `load(settings)` 聚合技能/MCP 工具、目录片段与告警；`close()` 回收 MCP | 不直接执行工具；不参与阶段判断 |
+| `primitives/skills.py` / `primitives/mcp.py` | 兼容导出 `src.skill` / `src.mcp`，保持 §5.1 的模块边界 | 不重复实现 |
 | `confirm.py` | 交互确认：安装命令、仓库外路径、审核门；`--no-input` 拒绝、`--yes` 放行 | 不做业务判断 |
-| `tool/*` | 内置工具实现 + JSON schema；敏感操作调用 `confirm()` | 不做参数检查与执行编排、不自行安装、不绕过确认 |
+| `tool/*` | 内置工具实现 + JSON schema；统一继承/实例化 `BaseTool`；敏感操作调用 `confirm()` | 不做参数检查与执行编排、不自行安装、不绕过确认 |
 | `webui/*` | FastAPI：REST 接口、SSE 推送、审批按钮、静态页面 | 不承载编排逻辑 |
 
 ### 5.3 数据流
@@ -358,7 +374,7 @@ INIT ──▶ IMPLEMENT ──(无 tool_call 或 max_steps)──▶ TEST
 | FR-21 | 断点续跑：`--resume` 从上次失败阶段继续，不重复已完成阶段；同时恢复 L1 会话快照（`.agent/session.json`，损坏则空会话） | P1 | 人为中断后 resume 可继续，且对话上下文不丢 |
 | FR-22 | 自身测试：路径沙箱、测试探测、review 解析、state 往返、GitHub payload、技能解析、MCP 协议、日志脱敏、假 LLM 全流程 | P1 | `pytest` 全绿且不访问网络 |
 | FR-23 | Skill 前置层：扫描 `skills/`、`~/.agent-vibecoding/skills/`、`<repo>/.agent/skills/`；解析 SKILL.md frontmatter；目录注入 prompt；`load_skill` 按需加载正文 | P1 | 技能可见、按需加载、无技能零开销 |
-| FR-24 | MCP 前置层：读取 `mcp.json`（项目根或用户配置），用官方 `mcp` SDK（`stdio_client` + `ClientSession`）在后台事件循环中连接，`tools/list` 合并为 `mcp__<server>__<tool>`，`tools/call` 经同步外观转发；单服务器失败不影响其他 | P1 | 假 MCP 服务器可被调用；断开进程能回收 |
+| FR-24 | MCP 前置层：读取 `mcp.json`（项目根或用户配置），用官方 `mcp` SDK（`stdio_client` + `ClientSession`）在当前事件循环中连接，`tools/list` 合并为 `mcp__<server>__<tool>`，`tools/call` 直接转发；单服务器失败不影响其他 | P1 | 假 MCP 服务器可被调用；断开进程能回收 |
 | FR-25 | GUI：FastAPI + uvicorn（127.0.0.1），启动任务、阶段进度、实时日志（SSE）、review 报告、diff、审核门按钮（通过/拒绝）、仓库链接 | P1 | 见 §9.8 |
 | FR-27 | 人工审核门：REFACTOR 后汇总 diff、测试结论、review 摘要，CLI 展示并等待 `y/N`；仅 `y` 才进入 COMMIT/PUBLISH；`--yes` 跳过并记录；拒绝退出 20 并保留现场 | P0 | 拒绝后无 commit；`--yes` 时日志有风险标记 |
 | FR-28 | 交互确认框架：`async confirm(action, detail, risk)`（stdin 读取放线程池）；非交互（`--no-input` 或 stdin 非 TTY）一律拒绝；`--yes` 放行；每次确认写日志（动作、决策、时间） | P0 | 假 stdin 可单测；日志含确认事件 |
@@ -399,7 +415,7 @@ INIT ──▶ IMPLEMENT ──(无 tool_call 或 max_steps)──▶ TEST
 | `load_skill` | `name` | 仅当存在技能目录时注册；返回 SKILL.md 正文 |
 | `mcp__<server>__<tool>` | 由 MCP `tools/list` 定义 | 结果转为文本并截断 |
 
-> 所有工具调用先经 `agent/executor/checker.py` 按 JSON Schema 校验参数（缺字段 / 类型 / 枚举 / 多余字段 / 非法 JSON，失败文本回给模型），再由 `agent/executor/executor.py` 统一执行并包装错误；路径类工具在各自 handler 内解析 realpath 后判断是否在仓库内；`run_shell` 检测安装命令与 cwd。越界或敏感动作触发 `confirm()`；非交互模式直接返回拒绝错误（D-14）。
+> 所有工具统一为 `BaseTool`（内置、`load_skill`、MCP），注册表只存 `BaseTool`，`ToolExecutor` 只调 `await tool.execute(**arguments)`，不区分来源。调用先经 `agent/executor/checker.py` 按 JSON Schema 校验参数（缺字段 / 类型 / 枚举 / 多余字段 / 非法 JSON，失败文本回给模型），再由 `agent/executor/executor.py` 统一执行并包装错误；路径类工具在各自 handler 内解析 realpath 后判断是否在仓库内；`run_shell` 检测安装命令与 cwd。越界或敏感动作触发 `confirm()`；非交互模式直接返回拒绝错误（D-14）。
 
 ### 9.2 Review 输出 schema
 
@@ -466,6 +482,8 @@ description: <一句话能力描述>
 - frontmatter 用轻量 `key: value` 解析（不引入 PyYAML）。
 - 名称冲突时：目标仓库 > 用户目录 > 内置目录。
 - 正文按需通过 `load_skill` 读取；未调用不占用上下文。
+- 目录片段只含 `name: description`，注入 prompt 时截断到 2000 字符；没有技能时不注册 `load_skill`，也不产生空片段。
+- 实现：`src/skill/manager.py` 的 `SkillManager`；扫描顺序为内置 -> 用户 -> 目标仓库，后者覆盖前者。
 
 ### 9.7 MCP 配置
 
@@ -482,9 +500,10 @@ description: <一句话能力描述>
 ```
 
 - 位置：`<repo>/mcp.json` 或 `~/.config/agent-vibecoding/mcp.json`。
-- 实现：官方 `mcp` 2.3.0 SDK。主线程同步调用 → 专用后台线程（独立 asyncio loop）内 `stdio_client(StdioServerParameters)` + `ClientSession.initialize()` + `list_tools()`；调用经 `asyncio.run_coroutine_threadsafe` 带超时。
+- 实现：官方 `mcp` 2.3.0 SDK，直接使用当前事件循环的 `AsyncExitStack` 管理 `stdio_client` + `ClientSession`；不另开后台线程、不做同步外观（D-19 已全异步，避免线程间切换与额外生命周期）。
+- 连接：逐服务器 `initialize()` + `list_tools()`，`Tool.input_schema` 直接作为 `BaseTool.parameters`；工具名为 `mcp__<server>__<tool>`。
 - 结果：`content` 文本拼接，截断 8000 字符；`isError=true` 作为工具错误回填。
-- 失败：单服务器告警并跳过；`close()` 统一关闭 session 与子进程；stderr 入日志。
+- 失败：单服务器连接/列工具失败只告警并跳过；`close()` 统一关闭 session 与子进程；超时由 `asyncio.wait_for` 控制。
 
 ### 9.8 GUI（M7 最后实现，FastAPI）
 
@@ -544,7 +563,7 @@ description: <一句话能力描述>
 | `MAX_TOKENS_TOTAL` | 否 | `1000000` | 单次任务 token 预算 |
 | `TEST_COMMAND` | 否 | 空=自动探测 | 如 `python -m pytest -q` |
 | `SHELL_TIMEOUT` | 否 | `300` | 秒 |
-| `SKILLS_DIRS` | 否 | `skills/,~/.agent-vibecoding/skills/,<repo>/.agent/skills/` | 逗号分隔，后者优先 |
+| `SKILLS_DIRS` | 否 | 内置 `skills/`、`~/.agent-vibecoding/skills/`、`<repo>/.agent/skills/` | 路径分隔符分隔（Linux 为 `:`），后者优先；`<repo>` 替换为目标仓库 |
 | `MCP_CONFIG` | 否 | `<repo>/mcp.json` | 无文件则跳过 |
 | `LOG_LEVEL` | 否 | `info` | `debug/info/warn/error` |
 | `LOG_KEEP_RUNS` | 否 | `20` | 保留最近运行数 |
@@ -578,11 +597,22 @@ description: <一句话能力描述>
 
 ## 12. 测试策略
 
+### 12.0 代码改动提交门槛（必做）
+
+每次代码改动都必须完成以下步骤，缺一不可；未提交、未推送视为改动未完成。
+
+1. **测试全绿**：`.venv/bin/python -m pytest -q` 必须全部通过；涉及入口、编译或配置的改动，再跑 `.venv/bin/python -m compileall -q src tests` 与 `.venv/bin/python -m src.main --help`。
+2. **文档同步**：更新本文件 §0 看板与 §15 变更记录；功能、接口、配置、行为变化同步对应章节（§5/§6/§7/§9/§10/§12）。
+3. **只提交本次文件**：用显式路径 `git add <file>`，禁止 `git add -A`；提交前确认 `.env`、`.venv/`、`.agent/`、`.pytest_cache/` 未进入暂存区。
+4. **提交信息**：按 §9.3 使用 `<type>(<scope>): <subject>`，正文写 3 行以内要点。
+5. **推送**：`git push origin <当前分支>` 必须成功；push 失败要报告具体原因，不得静默跳过或只留在本地。
+
 ### 12.1 单元测试（不访问网络，只测对外接口）
 
 > 测试原则：每个模块只通过公开类/函数/方法验证行为，不直接测私有实现；协程接口统一用 `asyncio.run(...)` 驱动，不引入 pytest-asyncio（D-06/NFR-01）。
 
 - 路径沙箱：正常 / `..` / 绝对路径 / 符号链接逃逸 / 仓库外确认（mock）
+- 工具格式：内置工具全部为 `BaseTool`，注册表可注册/读取/生成定义，执行走 `await tool.execute()`
 - 工具参数：合法 / 缺字段 / 类型错误 / 非法枚举 / 多余字段 / 非法 JSON / 可选 null
 - 工具失败记录：连续失败计数、成功清零、达到重试上限的提示文案
 - 配置：默认值 / 环境变量解析 / CLI 覆盖 / 校验问题汇总
@@ -593,8 +623,9 @@ description: <一句话能力描述>
 - Review JSON：合法 / 缺字段 / 非法枚举 / 非 JSON
 - State：写盘-读回往返、原子替换
 - GitHub payload：文件清单 → tree 结构、base64 正确性
-- Skill：frontmatter 解析、优先级、按需加载
-- MCP：官方 SDK 封装层（假 `ClientSession` / 假子进程）、tools/list 合并、超时、断开回收
+- Skill：frontmatter 解析、优先级、按需加载、坏技能告警、目录截断、无技能零工具
+- MCP：官方 SDK 封装层（假 `ClientSession` / 假 `stdio_client`）、tools/list 合并、错误/超时、单服务器隔离、close 回收
+- 前置层装配：技能工具 + MCP 工具 + prompt 片段 + warnings 聚合
 - 日志：脱敏规则、JSONL 结构、轮转
 
 ### 12.2 集成测试（假 LLM，不访问网络）
@@ -636,7 +667,7 @@ description: <一句话能力描述>
 | Q6 | 仓库名 / owner | 已定 | 用户必须预配 `GITHUB_TOKEN/OWNER/REPO`，不推导 |
 | Q7 | GUI 技术栈 | 已定 | FastAPI + uvicorn + sse-starlette |
 | Q8 | MCP 传输范围 | 待定 | 仅 stdio；HTTP/SSE 留 P2 |
-| Q9 | MCP 实现方式 | 已定 | 官方 `mcp` 2.3.0 SDK（后台异步循环 + 同步外观） |
+| Q9 | MCP 实现方式 | 已定 | 官方 `mcp` 2.3.0 SDK（当前事件循环 + `AsyncExitStack`，异步直连） |
 | Q10 | GUI 功能范围 | 已定 | 启动/停止 + 进度 + 日志 + review + diff + 审核 + 链接，不含在线编辑代码 |
 | Q11 | 审核门拒绝后的交互 | 已定 | v1 直接退出 20；GUI 后续可加「返回修改」按钮 |
 
@@ -648,8 +679,8 @@ description: <一句话能力描述>
 
 - **开工**：读 §0.1 → 跑 `.venv/bin/python -m pytest -q` → `git status` → 从 §0 看板挑优先级最高的未完成 FR。
 - **收尾**：更新 §0 看板与 §15 变更记录；接口/行为变化同步 §5/§6/§9/§10；踩过的坑写进对应 FR 的验收列或 §15。
-- **模块归属**：`src/agent/*` 循环、阶段、LLM 接口与工具执行器、`src/tool/*` 工具实现、`src/primitives/*` 技能/MCP、`src/webui/*` GUI、`src/config.py`/`src/log.py`/`src/confirm.py`/`src/memory/state.py` 基础设施；跨模块改动先在 §4 记决策。
-- **Git**：agent 只提交本次运行改动的文件，禁止 `git add -A`；禁止 amend/rebase 既有历史；仓库初始化、remote、首次 push 由用户完成（发布仍走 REST）。
+- **模块归属**：`src/agent/*` 循环、阶段、LLM 接口与工具执行器、`src/tool/*` 工具实现与 `BaseTool`、`src/skill/*` 技能、`src/mcp/*` MCP、`src/primitives/*` 前置层装配、`src/webui/*` GUI、`src/config.py`/`src/log.py`/`src/confirm.py`/`src/memory/state.py` 基础设施；跨模块改动先在 §4 记决策。
+- **Git**：agent 只提交本次运行改动的文件，禁止 `git add -A`；禁止 amend/rebase 既有历史；仓库初始化与 remote 由用户完成，之后每次代码改动必须按 §12.0 提交并推送；发布仍走 REST。
 - **红线**：不自动安装依赖；不操作仓库外文件（先 `confirm()`）；不伪造测试通过；不绕过 HUMAN_REVIEW 审核门；不把密钥写入日志或文档。
 - **代码风格**：面向对象组织（一个模块一个入口类/数据类，状态放实例）；每个文件头部必须写两节——「功能简介」与「对外接口」（列出公开类/函数/方法签名）；关键分支、坑位写中文注释，注释解释「为什么」而不复述代码。
 - **异步约定**：公开 API 默认协程；阻塞 IO 必须 `await asyncio.to_thread(...)` 或 asyncio 子进程；不要新增同步工具入口把事件循环卡住；测试用 `asyncio.run` 驱动对外接口。
@@ -671,3 +702,5 @@ description: <一句话能力描述>
 | v0.8 | 2026-12-01 | 工具参数检查：新增 `src/tool/checker.py`（`ToolArgumentChecker` / `ToolArgumentError`）；`tool/__init__.py` 执行前委托 checker，Agent 循环不再重复 JSON 解析；同步 §5.1/§5.2/§9.1/§12.1；新增 `tests/test_checker.py`，测试 45 全绿 |
 | v0.9 | 2026-12-01 | 工具执行器拆分：新增 `src/agent/executor/`，迁入 `checker.py`，新增 `executor.py`（`ToolExecutor` 执行/截断/错误包装）与 `recorder.py`（连续失败计数、重试上限提示）；`tool/__init__.py` 退化为纯注册表，`AgentLoop` 改用 `ToolExecutor`；同步 §0/§5.1/§5.2/§9.1/§12.1/§16；新增 `tests/test_recorder.py`，测试 48 全绿 |
 | v0.10 | 2026-12-01 | 配置与 LLM 接口分层：配置模型/环境读取/PRELOAD 校验迁入 `src/config.py`；`src/agent/deps.py` 只保留 `ChatClient.chat()` 统一对话接口、`ChatResponse`/`ToolCall`/`TokenUsage` 与流式 chunk 聚合；`AgentLoop`、`main.py` 改用新入口；同步 §0/§5.1/§5.2/§7 FR-03/§12.1/§16；新增 `tests/test_config.py`、`tests/test_chat.py`，测试 56 全绿 |
+| v0.11 | 2026-12-04 | 前置层工具统一：新增 `src/tool/base.py` 的 `BaseTool`，内置 6 工具、`load_skill`、MCP 工具统一注册/执行，`ToolRegistry` 改存 `BaseTool`；新增 `src/skill/manager.py`（SKILL.md、优先级、catalog、load_skill）与 `src/mcp/manager.py`（mcp.json、stdio、工具包装、close）；新增 `src/primitives` 装配层并接入 PRELOAD；更新 D-16 为直接异步 `AsyncExitStack`；同步 §0/§5/§9.1/§9.6/§9.7/§10/§12.1/§16；新增技能/MCP/装配测试，测试 69 全绿 |
+| v0.12 | 2026-12-04 | 新增 §12.0 代码改动提交门槛：每次改动必须测试全绿、REQUIREMENTS 同步、只提交本次文件并推送 GitHub；同步 §0.1、§0 看板（M1.7）、§16 Git 约定；当前 69 tests 全绿 |

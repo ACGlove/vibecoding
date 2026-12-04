@@ -7,6 +7,7 @@ from src.config import (
     DEFAULT_MODEL,
     ConfigError,
     Settings,
+    default_skills_dirs,
     load_settings,
     validate_settings,
 )
@@ -54,7 +55,7 @@ def test_load_settings_defaults(tmp_path):
     assert settings.max_tokens_total == 1_000_000
     assert settings.publish is True
     assert settings.auto_yes is False
-    assert settings.skills_dirs == []
+    assert settings.skills_dirs == default_skills_dirs(tmp_path)
 
 
 def test_load_settings_reads_env(tmp_path, monkeypatch):

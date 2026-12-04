@@ -1,8 +1,8 @@
-"""工具执行器：查表 → 参数检查 → 协程 handler → 错误文本 / 长度截断。
+"""工具执行器：查表 → 参数检查 → 协程执行 → 错误文本 / 长度截断。
 
 功能简介：
-- ToolExecutor 从 ToolRegistry 取 ToolSpec，执行前用 ToolArgumentChecker 校验参数；
-- 未知工具、参数不合法、handler 异常都交给 ToolCallRecorder 生成错误文本；
+- ToolExecutor 从 ToolRegistry 取 BaseTool，执行前用 ToolArgumentChecker 校验参数；
+- 未知工具、参数不合法、工具执行异常都交给 ToolCallRecorder 生成错误文本；
 - 统一截断过长输出；永远返回文本，不向 Agent 循环抛工具异常。
 
 对外接口：
@@ -49,22 +49,22 @@ class ToolExecutor:
         这是刻意的：工具失败应作为 observation 回给模型让它自我纠正，
         而不是抛异常终止整个 agent 循环（D-14 同类思路）。
         只有 Ctrl-C 等 SystemExit/KeyboardInterrupt 才会穿透。
-        工具 handler 全部是协程（文件 IO/子进程在线程池或事件循环里跑），
+        工具执行入口全部是协程（文件 IO/子进程在线程池或事件循环里跑），
         这里统一 await，不让某个工具把同步阻塞漏进事件循环。
         """
-        spec = self.registry.get(name)
-        if spec is None:
+        tool = self.registry.get(name)
+        if tool is None:
             return self.recorder.record_failure(
                 name, f"未知工具 {name}，可用工具：{', '.join(self.registry.names())}"
             )
 
         try:
-            checked = self.checker.check(name, spec.parameters, arguments)
+            checked = self.checker.check(name, tool.parameters, arguments)
         except ToolArgumentError as exc:
             return self.recorder.record_failure(name, str(exc))
 
         try:
-            result = await spec.handler(**checked)
+            result = await tool.execute(**checked)
         except (SandboxError, ValueError, OSError) as exc:
             return self.recorder.record_failure(name, str(exc))
         except TypeError as exc:

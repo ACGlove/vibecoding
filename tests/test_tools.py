@@ -4,7 +4,7 @@ import pytest
 
 from src.agent.executor import ToolExecutor
 from src.confirm import Confirmer
-from src.tool import build_builtin_registry
+from src.tool import BaseTool, build_builtin_registry
 from src.tool.paths import PathGuard
 
 
@@ -24,6 +24,7 @@ def test_builtin_tools_registered(executor):
         "run_shell",
         "write_file",
     ]
+    assert all(isinstance(executor.registry.get(name), BaseTool) for name in executor.names())
     definitions = executor.definitions()
     assert definitions[0]["type"] == "function"
     assert definitions[0]["function"]["name"]

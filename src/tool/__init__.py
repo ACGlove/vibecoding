@@ -1,22 +1,23 @@
-"""工具注册表：统一 schema、维护 name -> ToolSpec、生成 OpenAI tools 定义。
+"""工具注册表：维护 name -> BaseTool，生成 OpenAI tools 定义。
 
 功能简介：
-- ToolSpec 描述一个工具（名称、说明、JSON Schema、协程 handler）；
-- ToolRegistry 维护 name -> ToolSpec，生成 OpenAI tools 定义；
-- 参数检查与执行在 src/agent/executor/（ToolExecutor），注册表不掺执行逻辑；
-- build_builtin_registry 注册 6 个内置工具。
+- BaseTool 统一工具格式（名称、说明、JSON Schema、协程执行入口）；
+- ToolRegistry 维护 name -> BaseTool，生成 OpenAI tools 定义；
+- 内置工具、技能工具、MCP 工具都注册成 BaseTool，执行器无需区分来源；
+- 参数检查与执行在 src/agent/executor/（ToolExecutor），注册表不掺执行逻辑。
 
 对外接口：
-- ToolSpec / ToolRegistry.register / get / definitions / names
+- ToolRegistry.register(tool) / extend(tools) / get / definitions / names
 - build_builtin_registry(guard, confirmer=None, shell_timeout=300) -> ToolRegistry
+- BaseTool
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Awaitable, Callable
+from typing import Any, Iterable
 
 from src.confirm import Confirmer
+from src.tool.base import BaseTool
 from src.tool.fs import FileTools
 from src.tool.paths import PathGuard
 from src.tool.shell import ShellTool
@@ -31,32 +32,18 @@ def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
     }
 
 
-@dataclass(frozen=True)
-class ToolSpec:
-    name: str
-    description: str
-    parameters: dict[str, Any]
-    handler: Callable[..., Awaitable[str]]
-
-    def definition(self) -> dict[str, Any]:
-        return {
-            "type": "function",
-            "function": {
-                "name": self.name,
-                "description": self.description,
-                "parameters": self.parameters,
-            },
-        }
-
-
 class ToolRegistry:
     def __init__(self) -> None:
-        self._tools: dict[str, ToolSpec] = {}
+        self._tools: dict[str, BaseTool] = {}
 
-    def register(self, spec: ToolSpec) -> None:
-        self._tools[spec.name] = spec
+    def register(self, tool: BaseTool) -> None:
+        self._tools[tool.name] = tool
 
-    def get(self, name: str) -> ToolSpec | None:
+    def extend(self, tools: Iterable[BaseTool]) -> None:
+        for tool in tools:
+            self.register(tool)
+
+    def get(self, name: str) -> BaseTool | None:
         return self._tools.get(name)
 
     def names(self) -> list[str]:
@@ -71,17 +58,17 @@ def build_builtin_registry(
     confirmer: Confirmer | None = None,
     shell_timeout: int = 300,
 ) -> ToolRegistry:
-    """6 个内置工具；后续 load_skill 与 MCP 工具由前置层追加。
+    """6 个内置工具；skills / MCP 工具由前置层追加。
 
-这里只做注册，真正的执行逻辑在 fs.py / shell.py；
-工具描述用中文（D-13），字段名保持英文以匹配 OpenAI function schema。
-"""
+    这里只做注册，真正的执行逻辑在 fs.py / shell.py；
+    工具描述用中文（D-13），字段名保持英文以匹配 OpenAI function schema。
+    """
     files = FileTools(guard)
     shell = ShellTool(guard, confirmer, timeout=shell_timeout)
     registry = ToolRegistry()
 
     registry.register(
-        ToolSpec(
+        BaseTool(
             name="read_file",
             description="读取仓库内文本文件，返回带行号的内容。",
             parameters=_schema(
@@ -96,7 +83,7 @@ def build_builtin_registry(
         )
     )
     registry.register(
-        ToolSpec(
+        BaseTool(
             name="write_file",
             description="创建或整体覆盖一个文件（父目录会自动创建）。",
             parameters=_schema(
@@ -110,7 +97,7 @@ def build_builtin_registry(
         )
     )
     registry.register(
-        ToolSpec(
+        BaseTool(
             name="edit_file",
             description="精确替换文件中的一段唯一文本。old_string 必须在文件中恰好出现一次。",
             parameters=_schema(
@@ -125,7 +112,7 @@ def build_builtin_registry(
         )
     )
     registry.register(
-        ToolSpec(
+        BaseTool(
             name="list_dir",
             description="列出目录内容，默认两层深度。",
             parameters=_schema(
@@ -139,7 +126,7 @@ def build_builtin_registry(
         )
     )
     registry.register(
-        ToolSpec(
+        BaseTool(
             name="grep",
             description="按正则搜索文件内容，返回 文件:行号:内容。",
             parameters=_schema(
@@ -154,7 +141,7 @@ def build_builtin_registry(
         )
     )
     registry.register(
-        ToolSpec(
+        BaseTool(
             name="run_shell",
             description=(
                 "在仓库内执行 shell 命令并返回输出，用于跑测试、git 状态等。"
@@ -174,8 +161,4 @@ def build_builtin_registry(
     return registry
 
 
-__all__ = [
-    "ToolRegistry",
-    "ToolSpec",
-    "build_builtin_registry",
-]
+__all__ = ["BaseTool", "ToolRegistry", "build_builtin_registry"]

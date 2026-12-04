@@ -12,7 +12,8 @@
 - load_settings(repo, *, env_file=None, auto_yes=False, no_input=False,
   publish=None, max_steps=None, log_level=None) -> Settings
 - validate_settings(settings, *, require_llm=True) -> None
-- DEFAULT_API_URL / DEFAULT_MODEL
+- DEFAULT_API_URL / DEFAULT_MODEL / PROJECT_ROOT
+- default_skills_dirs(repo)
 """
 
 from __future__ import annotations
@@ -28,6 +29,16 @@ from pydantic import BaseModel, Field
 
 DEFAULT_MODEL = "deepseek-v4.1"
 DEFAULT_API_URL = "https://api.github.com"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def default_skills_dirs(repo: str | Path) -> list[str]:
+    """技能扫描顺序：内置 -> 用户 -> 目标仓库；后者覆盖前者。"""
+    return [
+        str(PROJECT_ROOT / "skills"),
+        str(Path.home() / ".agent-vibecoding" / "skills"),
+        str(Path(repo).expanduser().resolve() / ".agent" / "skills"),
+    ]
 
 
 class ConfigError(Exception):
@@ -134,8 +145,9 @@ def load_settings(
 
     # 所有配置集中在这里解析：数字/布尔解析失败抛 ConfigError，
     # 由 main 统一转成退出码 10，而不是让程序带着半截配置继续跑。
+    repo_path = Path(repo).expanduser().resolve()
     data: dict[str, Any] = {
-        "repo": Path(repo).expanduser().resolve(),
+        "repo": repo_path,
         "openai_api_key": os.getenv("OPENAI_API_KEY", ""),
         "openai_base_url": os.getenv("OPENAI_BASE_URL") or None,
         "openai_model": os.getenv("OPENAI_MODEL") or DEFAULT_MODEL,
@@ -144,7 +156,7 @@ def load_settings(
         "max_tokens_total": _env_int("MAX_TOKENS_TOTAL", 1_000_000),
         "test_command": os.getenv("TEST_COMMAND") or None,
         "shell_timeout": _env_int("SHELL_TIMEOUT", 300),
-        "skills_dirs": _env_list("SKILLS_DIRS"),
+        "skills_dirs": _env_list("SKILLS_DIRS") or default_skills_dirs(repo_path),
         "mcp_config": os.getenv("MCP_CONFIG") or None,
         "log_level": (os.getenv("LOG_LEVEL") or "info").lower(),
         "log_keep_runs": _env_int("LOG_KEEP_RUNS", 20),
@@ -231,6 +243,8 @@ def validate_settings(settings: Settings, *, require_llm: bool = True) -> None:
 __all__ = [
     "ConfigError",
     "DEFAULT_API_URL",
+    "PROJECT_ROOT",
+    "default_skills_dirs",
     "DEFAULT_MODEL",
     "Settings",
     "load_settings",

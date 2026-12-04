@@ -20,6 +20,7 @@ from src.config import ConfigError, load_settings, validate_settings
 from src.log import configure_logging
 from src.memory.session import SessionMemory
 from src.memory.state import RunState, new_run_id, state_path
+from src.primitives import load as load_primitives
 
 EXIT_OK = 0
 EXIT_CONFIG = 10
@@ -98,6 +99,7 @@ async def run_async(argv: list[str] | None = None) -> int:
         console=True,
     )
     # 所有阶段共享同一个 run 日志；finally 保证异常/中断时日志句柄也会关闭。
+    primitives = None
     try:
         logger.event(
             "run_start",
@@ -142,6 +144,32 @@ async def run_async(argv: list[str] | None = None) -> int:
             phase="PRELOAD",
             data={"path": ".agent/session.json", **memory.summary()},
         )
+
+        # 前置层：技能目录 + MCP 工具；失败只告警，不阻断 M1 骨架启动。
+        try:
+            primitives = await load_primitives(settings)
+        except Exception as exc:  # 前置层是可选能力，任何异常都不应拖垮主流程
+            logger.event(
+                "primitive_load_failed",
+                phase="PRELOAD",
+                level="warn",
+                data={"error": f"{type(exc).__name__}: {exc}"},
+            )
+        if primitives is not None:
+            for warning in primitives.warnings:
+                logger.event(
+                    "primitive_warning", phase="PRELOAD", level="warn", data={"message": warning}
+                )
+            logger.event(
+                "primitives_loaded",
+                phase="PRELOAD",
+                data={
+                    "tools": len(primitives.tools),
+                    "skills": len(primitives.skills.skills),
+                    "mcp_tools": len(primitives.mcp.tools()),
+                },
+            )
+        skills_note = f"（技能 {len(primitives.skills.skills)} 项）" if primitives else ""
         print(
             f"M1 骨架就绪：run_id={state.run_id}\n"
             f"  仓库   {settings.repo}\n"
@@ -149,7 +177,8 @@ async def run_async(argv: list[str] | None = None) -> int:
             f"  发布   {'开启' if settings.publish else '关闭'}\n"
             f"  日志   {logger.log_path}\n"
             f"  状态   {state_file}\n"
-            f"  会话   {session_file}"
+            f"  会话   {session_file}\n"
+            f"  前置   {len(primitives.tools) if primitives else 0} 个工具{skills_note}"
         )
         return EXIT_OK
     except KeyboardInterrupt:
@@ -157,6 +186,8 @@ async def run_async(argv: list[str] | None = None) -> int:
         print("\n已中断", file=sys.stderr)
         return EXIT_INTERRUPTED
     finally:
+        if primitives is not None:
+            await primitives.close()
         logger.close()
 
 
