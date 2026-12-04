@@ -1,6 +1,6 @@
 """交互确认：安装、仓库外操作、审核门（异步）。
 
-规则（REQUIREMENTS.md D-14 / FR-28）：
+规则（spec/01-product.md §4 D-14 / spec/03-requirements.md §7 FR-28）：
 - `--yes` 直接放行，但记录 confirm_auto；
 - `--no-input` 或 stdin 非 TTY 一律拒绝，记录 confirm_denied；
 - 默认是 N（防手滑）。

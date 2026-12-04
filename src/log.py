@@ -1,6 +1,6 @@
 """结构化日志：JSONL 落盘 + 控制台摘要 + 脱敏。
 
-事件格式见 REQUIREMENTS.md §9.5：每行一个 JSON 对象，
+事件格式见 spec/04-interfaces.md §9.5：每行一个 JSON 对象，
 字段为 ts / run_id / phase / step / event / data。
 
 对外接口：

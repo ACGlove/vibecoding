@@ -7,7 +7,7 @@
   且窗口绝不从 role=tool 开始，避免把「assistant 调用工具」和「工具结果」切成两半；
 - 快照落盘到 <repo>/.agent/session.json，`--resume` 时恢复。
 
-分层说明（REQUIREMENTS.md D-18）
+分层说明（spec/01-product.md §4 D-18）
 - L1 工作记忆：本模块（messages）；
 - L2 运行状态：src/memory/state.py（阶段、测试结果、token 用量）；
 - 不记录长期用户偏好；审计轨迹由 src/log.py 的 JSONL 负责。
