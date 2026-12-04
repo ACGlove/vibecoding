@@ -1,0 +1,9 @@
+[project]
+name = "agent-vibecoding"
+version = "0.1.0"
+description = "轻量 coding agent：写码 → 测试 → review → 重构 → 人工审核 → 提交 → 发布"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

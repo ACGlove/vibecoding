@@ -1,0 +1,13 @@
+# agent-vibecoding 新增依赖（批装清单）
+# 基础环境已预装：openai==3.60.0, pydantic==2.14.4, python-dotenv==1.2.4, pytest==9.2.0
+#
+# 安装命令（venv 无 pip，用 uv）：
+#   uv pip install -r requirements.txt --python .venv/bin/python
+
+# MCP 官方 SDK（当前已装 2.3.0，锁版本保证可复现）
+mcp==2.3.0
+
+# GUI（FastAPI 栈；starlette 1.10.0 / uvicorn 0.55.0 / sse-starlette 3.7.1 已预装）
+fastapi==0.165.0
+uvicorn==0.55.0
+sse-starlette==3.7.1
